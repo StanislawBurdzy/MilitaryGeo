@@ -4,11 +4,11 @@ import { GeoJSON, useMap } from "react-leaflet";
 import axios from "axios";
 import osmtogeojson from "osmtogeojson";
 import L from "leaflet";
+import Legend from "./components/Legend/Legend";
+import StyleControls from "./components/StyleControls/StyleControls";
 
 // ---- TYPY ----
 type MilitaryType = "barracks" | "naval_base";
-
-type GeoJSONData = GeoJSON.FeatureCollection;
 
 // ---- LISTA TYPÓW ----
 const MILITARY_TYPES: MilitaryType[] = ["barracks", "naval_base"];
@@ -22,10 +22,14 @@ const MILITARY_LABELS: Record<MilitaryType, string> = {
 // ---- KOMPONENT MilitaryOSMLayer ----
 export default function MilitaryOSMLayer() {
   const [militaryType, setMilitaryType] = useState<MilitaryType>("barracks");
-  const [data, setData] = useState<GeoJSONData | null>(null);
+  const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const layerRef = useRef<L.GeoJSON | null>(null);
   const map = useMap();
+
+  const [color, setColor] = useState("#ff0000");
+  const [weight, setWeight] = useState(3);
+  const [opacity, setOpacity] = useState(0.45);
 
   // ---- FUNKCJA POBIERANIA DANYCH ----
   const fetchData = async (type: MilitaryType) => {
@@ -47,11 +51,28 @@ export default function MilitaryOSMLayer() {
 
     try {
       const res = await axios.get(requestUrl);
-      const geojson = osmtogeojson(res.data);
-      setData(geojson);
+
+      try {
+        const geojson = osmtogeojson(res.data);
+
+        if (!geojson || !geojson.features) {
+          throw new Error("Niepoprawny GeoJSON z Overpass");
+        }
+
+        setData(geojson);
+      } catch (convErr) {
+        console.error("Błąd konwersji OSM → GeoJSON:", convErr);
+        setData({
+          type: "FeatureCollection",
+          features: [],
+        });
+      }
     } catch (e) {
       console.error("Błąd Overpass:", e);
-      setData(null);
+      setData({
+        type: "FeatureCollection",
+        features: [],
+      });
     } finally {
       setLoading(false);
     }
@@ -65,6 +86,8 @@ export default function MilitaryOSMLayer() {
   // ---- useEffect: dopasowanie widoku mapy do danych ----
   useEffect(() => {
     if (!data || !layerRef.current) return;
+    if (!data.features || data.features.length === 0) return;
+
     const bounds = layerRef.current.getBounds();
     if (bounds.isValid()) {
       map.fitBounds(bounds, { animate: true });
@@ -113,6 +136,7 @@ export default function MilitaryOSMLayer() {
         <div style={{ fontWeight: "bold", marginBottom: "6px" }}>
           Typ obiektu wojskowego:
         </div>
+
         {MILITARY_TYPES.map((type) => (
           <button
             key={type}
@@ -130,6 +154,30 @@ export default function MilitaryOSMLayer() {
             {MILITARY_LABELS[type]}
           </button>
         ))}
+
+        {/* NOWY PRZYCISK: Pokaż wszystkie warstwy naraz */}
+        <button
+          onClick={() => {
+            if (layerRef.current) {
+              const bounds = layerRef.current.getBounds();
+              if (bounds.isValid()) {
+                map.fitBounds(bounds, { animate: true });
+              }
+            }
+          }}
+          style={{
+            margin: "4px",
+            padding: "6px 10px",
+            borderRadius: "6px",
+            border: "1px solid #555",
+            background: "#1976d2",
+            color: "#fff",
+            cursor: "pointer",
+            fontWeight: "bold",
+          }}
+        >
+          Pokaż wszystkie warstwy naraz
+        </button>
       </div>
 
       {/* WARSTWA GEOJSON */}
@@ -139,16 +187,36 @@ export default function MilitaryOSMLayer() {
           data={data}
           ref={layerRef}
           style={() => ({
-            color: "#ff0000",
-            weight: 3,
-            opacity: 1,
-            fillColor: "#ff0000",
-            fillOpacity: 0.45,
+            color: color,
+            weight: weight,
+            opacity: opacity,
+            fillColor: color,
+            fillOpacity: opacity,
           })}
         />
       )}
+
+      {/* LEGENDA */}
+      {data && data.features && (
+        <Legend
+          label={MILITARY_LABELS[militaryType] || militaryType}
+          count={data.features.length}
+        />
+      )}
+
+      {/* KONTROLA STYLU */}
+      <StyleControls
+        color={color}
+        weight={weight}
+        opacity={opacity}
+        onChangeColor={setColor}
+        onChangeWeight={setWeight}
+        onChangeOpacity={setOpacity}
+      />
     </>
   );
 }
+
+
 
 
